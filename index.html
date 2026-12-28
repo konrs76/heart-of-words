@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#07040d">
+  <meta name="description" content="Heart of Words — сердце, наполненное признаниями в любви на разных языках.">
+  <title>Heart of Words ♡</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #07040d; }
+    body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+    canvas { display: block; width: 100%; height: 100%; touch-action: manipulation; }
+    .hint {
+      position: fixed; left: 50%; bottom: max(12px, env(safe-area-inset-bottom));
+      transform: translateX(-50%); color: rgba(255,190,160,.55);
+      font-size: 11px; letter-spacing: .08em; white-space: nowrap;
+      pointer-events: none; user-select: none;
+    }
+    .install {
+      position: fixed; right: max(12px, env(safe-area-inset-right));
+      top: max(12px, env(safe-area-inset-top)); border: 1px solid rgba(255,120,70,.35);
+      border-radius: 999px; padding: 9px 13px; color: #ffd1b6;
+      background: rgba(35,10,15,.72); font: 600 12px system-ui, sans-serif;
+      backdrop-filter: blur(8px); display: none;
+    }
+    .install:active { transform: scale(.97); }
+  </style>
+</head>
+<body>
+  <canvas id="heart" aria-label="Сердце из признаний в любви на разных языках"></canvas>
+  <button class="install" id="installButton">Установить приложение</button>
+  <div class="hint">HEART OF WORDS · Нажми на экран, чтобы перезапустить появление</div>
+<script>
+(() => {
+  const canvas = document.getElementById("heart");
+  const ctx = canvas.getContext("2d");
+  const installButton = document.getElementById("installButton");
+
+  const phrases = [
+    "I love you", "Te amo", "Je t'aime", "Ich liebe dich", "Ti amo",
+    "Eu te amo", "Я тебя люблю", "Kocham cię", "Ik hou van jou",
+    "Jag älskar dig", "Jeg elsker deg", "Jeg elsker dig", "Rakastan sinua",
+    "Ég elska þig", "Σ' αγαπώ", "Seni seviyorum", "我爱你", "愛してる",
+    "사랑해", "Tôi yêu bạn", "ฉันรักคุณ", "Aku cinta kamu",
+    "Saya cinta padamu", "Mahal kita", "Nakupenda", "Ngiyakuthanda",
+    "Ek is lief vir jou", "Te iubesc", "Szeretlek", "Miluji tě",
+    "Ľúbim ťa", "Обичам те", "Волим те", "Volim te", "Ljubim te",
+    "Aš tave myliu", "Es tevi mīlu", "Ma armastan sind", "Tá grá agam duit",
+    "Rwy'n dy garu di", "Maite zaitut", "T'estimo", "მიყვარხარ",
+    "Ես քեզ սիրում եմ", "Mən səni sevirəm", "Мен сені сүйемін"
+  ];
+
+  // Порядок шрифтов важен: браузер выбирает первый доступный шрифт
+  // с нужными глифами, а затем автоматически делает fallback по символам.
+  const fontStack = '"Noto Sans", "Noto Sans SC", "Noto Sans JP", "Noto Sans KR", "Apple SD Gothic Neo", "Hiragino Sans", "Yu Gothic", "Meiryo", "Microsoft YaHei", "Malgun Gothic", system-ui, sans-serif';
+
+  let W = 0, H = 0, dpr = 1, words = [], stars = [], startedAt = performance.now();
+  let deferredPrompt = null;
+
+  function heartPoint(t) {
+    const x = 16 * Math.pow(Math.sin(t), 3);
+    const y = 13 * Math.cos(t) - 5 * Math.cos(2*t) - 2 * Math.cos(3*t) - Math.cos(4*t);
+    return {x, y};
+  }
+
+  function buildHeart() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = Math.round(W * dpr);
+    canvas.height = Math.round(H * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const scale = Math.min(W * 0.43 / 16, H * 0.67 / 17);
+    const cx = W / 2;
+    const cy = H * 0.49;
+    const pts = [];
+    for (let i = 0; i < 900; i++) {
+      const p = heartPoint(i * Math.PI * 2 / 900);
+      pts.push({x: cx + p.x * scale, y: cy - p.y * scale});
+    }
+
+    const top = Math.min(...pts.map(p => p.y));
+    const bottom = Math.max(...pts.map(p => p.y));
+    const fontSize = Math.max(10, Math.min(16, W / 48));
+    const lineHeight = fontSize * 1.65;
+    const gap = Math.max(4, fontSize * 0.42);
+    const pool = [];
+    // Два экземпляра каждой фразы — не более двух повторений.
+    for (const phrase of phrases) { pool.push(phrase, phrase); }
+    for (let i = pool.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [pool[i], pool[j]] = [pool[j], pool[i]];
+    }
+
+    words = [];
+    let row = 0;
+
+    function intervalsAt(y) {
+      const xs = [];
+      for (let i = 0; i < pts.length; i++) {
+        const a = pts[i], b = pts[(i + 1) % pts.length];
+        if ((a.y <= y && b.y > y) || (b.y <= y && a.y > y)) {
+          xs.push(a.x + (y - a.y) * (b.x - a.x) / (b.y - a.y));
+        }
+      }
+      xs.sort((a,b) => a-b);
+      const result = [];
+      for (let i = 0; i + 1 < xs.length; i += 2) {
+        const left = xs[i] + fontSize * .55;
+        const right = xs[i+1] - fontSize * .55;
+        if (right - left > fontSize * 4) result.push([left, right]);
+      }
+      return result;
+    }
+
+    ctx.textBaseline = "middle";
+    ctx.font = `700 ${fontSize}px ${fontStack}`;
+
+    for (let y = top + lineHeight * .65; y < bottom - lineHeight * .45; y += lineHeight) {
+      for (const [left, right] of intervalsAt(y)) {
+        const available = right - left;
+        const line = [];
+        let used = 0;
+        while (pool.length) {
+          const candidates = [];
+          for (let i = 0; i < pool.length; i++) {
+            const width = ctx.measureText(pool[i]).width;
+            if (width <= available - used) candidates.push({i, width});
+          }
+          if (!candidates.length) break;
+          const pick = candidates[Math.floor(Math.random() * candidates.length)];
+          const phrase = pool.splice(pick.i, 1)[0];
+          line.push({text: phrase, width: pick.width});
+          used += pick.width + gap;
+        }
+        if (!line.length) continue;
+        used -= gap;
+        let x = left + (available - used) / 2;
+        line.forEach((item, col) => {
+          words.push({
+            text: item.text, x, y,
+            delay: row * 115 + col * 28,
+            hue: 13 + Math.random() * 15,
+            light: 58 + Math.random() * 13,
+            width: item.width
+          });
+          x += item.width + gap;
+        });
+      }
+      row++;
+    }
+
+    stars = Array.from({length: Math.max(75, Math.floor(W * H / 6500))}, () => ({
+      x: Math.random() * W, y: Math.random() * H,
+      r: .5 + Math.random() * 1.2, phase: Math.random() * Math.PI * 2
+    }));
+    startedAt = performance.now();
+  }
+
+  function draw(now) {
+    const elapsed = now - startedAt;
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = "#07040d";
+    ctx.fillRect(0, 0, W, H);
+
+    for (const s of stars) {
+      const b = 0.18 + 0.55 * Math.abs(Math.sin(elapsed / 850 + s.phase));
+      ctx.beginPath();
+      ctx.fillStyle = `rgba(255,65,55,${b})`;
+      ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    const scale = Math.min(W * 0.43 / 16, H * 0.67 / 17);
+    const pulse = 1 + .009 * Math.sin(elapsed / 430);
+    const cx = W / 2, cy = H * .49;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(pulse, pulse);
+    ctx.translate(-cx, -cy);
+
+    ctx.beginPath();
+    for (let i = 0; i <= 900; i++) {
+      const p = heartPoint(i * Math.PI * 2 / 900);
+      const x = cx + p.x * scale, y = cy - p.y * scale;
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+
+    ctx.save();
+    ctx.shadowColor = "#ff3b16";
+    ctx.shadowBlur = 28;
+    ctx.strokeStyle = "rgba(255,45,12,.20)";
+    ctx.lineWidth = 13;
+    ctx.stroke();
+    ctx.shadowBlur = 15;
+    ctx.strokeStyle = "rgba(255,80,20,.43)";
+    ctx.lineWidth = 5;
+    ctx.stroke();
+    ctx.shadowBlur = 5;
+    ctx.strokeStyle = "rgba(255,137,55,.95)";
+    ctx.lineWidth = 1.7;
+    ctx.stroke();
+    ctx.restore();
+
+    const fontSize = Math.max(10, Math.min(16, W / 48));
+    ctx.textBaseline = "middle";
+    ctx.textAlign = "left";
+    ctx.font = `700 ${fontSize}px ${fontStack}`;
+    for (const word of words) {
+      const progress = (elapsed - word.delay) / 480;
+      if (progress <= 0) continue;
+      const alpha = Math.min(1, progress);
+      ctx.fillStyle = `hsla(${word.hue}, 95%, ${word.light}%, ${alpha})`;
+      ctx.shadowColor = `rgba(255,70,25,${alpha * .35})`;
+      ctx.shadowBlur = 5;
+      ctx.fillText(word.text, word.x, word.y);
+    }
+    ctx.restore();
+
+    requestAnimationFrame(draw);
+  }
+
+  window.addEventListener("resize", buildHeart);
+  canvas.addEventListener("pointerdown", () => { startedAt = performance.now(); });
+  buildHeart();
+  requestAnimationFrame(draw);
+
+  window.addEventListener("beforeinstallprompt", event => {
+    event.preventDefault();
+    deferredPrompt = event;
+    installButton.style.display = "block";
+  });
+  installButton.addEventListener("click", async () => {
+    if (!deferredPrompt) return;
+    deferredPrompt.prompt();
+    await deferredPrompt.userChoice;
+    deferredPrompt = null;
+    installButton.style.display = "none";
+  });
+
+  if ("serviceWorker" in navigator && location.protocol !== "file:") {
+    window.addEventListener("load", () => {
+      navigator.serviceWorker.register("./sw.js").catch(err => console.warn("Service worker:", err));
+    });
+  }
+})();
+</script>
+</body>
+</html>
